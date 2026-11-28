@@ -96,3 +96,8 @@ def test_user_detail_route_has_the_same_check(client):
     token = admin_auth.sign_admin_token("someone-else@example.com")
     resp = client.get("/admin/users/1", headers={"Authorization": f"Bearer {token}"})
     assert resp.status_code == 403
+
+
+def test_delete_exercise_requires_admin(client):
+    resp= client.delete("/exercises/1")
+    assert resp.status_code==401

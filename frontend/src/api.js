@@ -115,7 +115,7 @@ export const api = {
 
   listExercises: () => request('/exercises'),
   createExercise: (payload) => request('/exercises', { method: 'POST', body: JSON.stringify(payload) }),
-  deleteExercise: (exerciseId) => request(`/exercises/${exerciseId}`, { method: 'DELETE' }),
+  deleteExercise: (exerciseId) => request(`/exercises/${exerciseId}`, { method: 'DELETE', headers: adminAuthHeader() }),
 
   getProfile: () => request('/user/profile'),
   saveProfile: (payload) => request('/user/profile', { method: 'POST', body: JSON.stringify(payload) }),

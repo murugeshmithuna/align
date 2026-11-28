@@ -6,6 +6,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app import models, schemas
+from app.admin_auth import require_admin
 from app.agent.exercise_validation import validate_exercise_name
 from app.database import get_db
 
@@ -50,7 +51,7 @@ def list_exercises(db: Session = Depends(get_db)):
 
 
 @router.delete("/{exercise_id}", status_code=204)
-def delete_exercise(exercise_id: int, db: Session = Depends(get_db)):
+def delete_exercise(exercise_id: int, admin_email: str = Depends(require_admin), db: Session = Depends(get_db)):
     """Removes a bad shared-catalog entry - real need: name validation
     (added above) only stops NEW junk from being created, it doesn't clean
     up anything that got in before validation existed (e.g. "banana
