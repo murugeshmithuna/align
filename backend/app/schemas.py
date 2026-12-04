@@ -284,8 +284,15 @@ class CheckInOut(BaseModel):
 # ---------- Agent ----------
 
 
+MAX_CHAT_MESSAGE_CHARS = 2000
+
+
 class AgentChatRequest(BaseModel):
-    message: str
+    # Capped so one request can't paste an arbitrarily large text into a
+    # Claude call: the per-user rate limit bounds how OFTEN someone can call,
+    # not how BIG each call is. 2,000 characters is far above any real coaching
+    # question; longer bodies get a 422 before any model is touched.
+    message: str = Field(max_length=MAX_CHAT_MESSAGE_CHARS)
     # Stateless API - the client echoes back the `history` it was given on
     # the previous response so short/context-dependent replies ("2", "yes")
     # can be resolved against the prior turn instead of looking like a

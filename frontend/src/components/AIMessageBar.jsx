@@ -496,6 +496,7 @@ export default function AIMessageBar() {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
+              maxLength={2000}
               placeholder={activeWidget ? 'Or type your answer…' : 'Ask your coach…'}
               className="flex-1 min-w-0 px-2 py-2 bg-transparent text-sm placeholder:text-slate-500 focus:outline-none"
             />
