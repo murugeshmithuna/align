@@ -118,6 +118,33 @@ def test_reset_endpoint_reseeds_real_history(client):
     assert len(logs) > 0
 
 
+def test_reset_makes_the_demo_dashboard_and_coach_consistent(client):
+    # Simulate the production guest row, created back when the target was 4.
+    guest = client.post("/auth/guest").json()
+    auth = {"Authorization": f"Bearer {guest['user_token']}"}
+    db = next(app.dependency_overrides[get_db]())
+    db.get(models.User, guest["user"]["id"]).target_frequency = 4
+    db.commit()
+
+    # Run the reset twice: it must not pile up duplicate rows.
+    for _ in range(2):
+        client.post("/auth/guest/reset", headers={"X-Reset-Secret": "test-reset-secret"})
+
+    profile = client.get("/user/profile", headers=auth).json()
+    plan = client.get("/plans", headers=auth).json()[0]
+    training_days = {pe["day_of_week"] for pe in plan["plan_exercises"]}
+    assert profile["target_frequency"] == len(training_days) == 3
+
+    analyses = client.get("/vision/form-analyses", headers=auth).json()
+    assert len(analyses) == 1
+    assert analyses[0]["rep_count"] == len(analyses[0]["reps"]) == 5
+
+    from app.models import _today
+
+    meals = client.get("/vision/meal-analyses", headers=auth).json()
+    assert any(m["analyzed_at"][:10] == _today().isoformat() for m in meals)
+
+
 def test_run_tool_blocks_a_write_tool_for_the_guest_account(client):
     # Direct, deterministic proof of the actual mechanism the agent chat
     # path relies on - no real Claude call involved, since _run_tool just

@@ -120,6 +120,17 @@ def test_scope_section_is_in_every_system_prompt(allow_plan_tools):
     assert "plain conversation for everything else" not in prompt
 
 
+def test_today_context_spells_out_upcoming_dates():
+    # Live demo bug: on Sunday 2026-12-06 the coach called Monday "2026-12-08".
+    from datetime import date
+
+    ctx = orchestrator._today_context(date(2026, 12, 6))
+    assert "2026-12-06 (Sunday)" in ctx
+    assert "Monday 2026-12-07" in ctx
+    assert "Sunday 2026-12-13" in ctx
+    assert "2026-12-14" not in ctx
+
+
 def test_chat_message_over_the_cap_is_rejected():
     with pytest.raises(ValidationError):
         schemas.AgentChatRequest(message="x" * (schemas.MAX_CHAT_MESSAGE_CHARS + 1))

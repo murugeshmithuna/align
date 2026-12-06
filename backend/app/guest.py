@@ -17,6 +17,7 @@ tool-execution chokepoint (orchestrator.py's `_run_tool`), not by blocking
 the whole chat endpoint - see `WRITE_TOOL_NAMES` below.
 """
 
+import json
 from datetime import timedelta
 
 from fastapi import Depends, HTTPException
@@ -61,7 +62,7 @@ def get_or_create_guest_user(db: Session) -> models.User:
         name="Demo Account",
         email=GUEST_EMAIL,
         experience_level="intermediate",
-        target_frequency=4,
+        target_frequency=DEMO_TARGET_FREQUENCY,
         available_equipment_csv="Barbell,Dumbbells,Bodyweight",
         primary_goals_csv="Strength,Muscle Gain",
         height_cm=178.0,
@@ -96,6 +97,51 @@ _DEMO_EXERCISES = [
 ]
 
 
+# The demo plan trains Mon/Wed/Fri, so the weekly target is 3. It was 4,
+# which left the dashboard's "This week" card permanently "Behind" (3/4)
+# even in a week where every planned session was logged.
+DEMO_TARGET_FREQUENCY = 3
+
+# One stored batch squat analysis, in the exact shape
+# vision/pose_analysis.py's analyze_squat_video() stores, so the coach's
+# analyze_form tool ("how was my squat form?") has something to answer from.
+# Flags follow pose_analysis.py's thresholds (depth <= 100 deg, knee offset
+# <= 15% of hip width, back lean <= 45 deg); reps 4-5 show knees drifting in
+# as the set gets hard, a common pattern for the coach to pick up on.
+_DEMO_SQUAT_REPS = [
+    (92.4, 6.1, 31.0),
+    (94.8, 8.3, 33.5),
+    (97.1, 11.9, 35.2),
+    (98.6, 17.4, 38.9),
+    (103.2, 21.8, 41.6),
+]
+
+
+def _demo_form_analysis(user_id: int) -> models.FormAnalysis:
+    reps = [
+        {
+            "rep_index": i + 1,
+            "min_knee_angle": depth,
+            "knee_ankle_offset_pct": offset,
+            "back_angle_deg": back,
+            "depth_ok": depth <= 100.0,
+            "knee_tracking_ok": offset <= 15.0,
+            "back_angle_ok": back <= 45.0,
+        }
+        for i, (depth, offset, back) in enumerate(_DEMO_SQUAT_REPS)
+    ]
+    return models.FormAnalysis(
+        user_id=user_id,
+        analyzed_at=_utcnow() - timedelta(days=6),
+        exercise_name="Squat",
+        rep_count=len(reps),
+        reps_with_good_depth=sum(r["depth_ok"] for r in reps),
+        reps_with_good_knee_tracking=sum(r["knee_tracking_ok"] for r in reps),
+        reps_with_good_back_angle=sum(r["back_angle_ok"] for r in reps),
+        raw_json=json.dumps({"rep_count": len(reps), "video_duration_s": 21.4, "reps": reps}),
+    )
+
+
 def _get_or_create_exercise(db: Session, name: str, muscle_group: str, equipment: str) -> models.Exercise:
     exercise = db.scalar(select(models.Exercise).where(models.Exercise.name == name))
     if exercise:
@@ -114,6 +160,9 @@ def reseed_guest_data(db: Session) -> None:
     seed) and POST /auth/guest/reset (the scheduled job, see
     .github/workflows/reset-guest-demo.yml)."""
     user = get_or_create_guest_user(db)
+    # The guest row already exists in production (created once, never
+    # updated by get_or_create), so the target is corrected here on reset.
+    user.target_frequency = DEMO_TARGET_FREQUENCY
     exercises = {name: _get_or_create_exercise(db, name, mg, eq) for name, mg, eq in _DEMO_EXERCISES}
 
     # Wipe this account's own history only - never touches another user's
@@ -126,6 +175,7 @@ def reseed_guest_data(db: Session) -> None:
     db.query(models.CheckIn).filter(models.CheckIn.user_id == user.id).delete()
     db.query(models.MealAnalysis).filter(models.MealAnalysis.user_id == user.id).delete()
     db.query(models.SorenessNote).filter(models.SorenessNote.user_id == user.id).delete()
+    db.query(models.FormAnalysis).filter(models.FormAnalysis.user_id == user.id).delete()
     db.commit()
 
     today = _today()
@@ -195,12 +245,20 @@ def reseed_guest_data(db: Session) -> None:
          "Protein-forward breakfast.", "Add a scoop of nut butter for more fat.", "Great pre-workout option."),
         ("Salmon, quinoa, roasted asparagus", 580, 44.0, 42.0, 22.0,
          "Great omega-3 source.", "One of your best-balanced meals this week.", "Works well any time of day."),
+        ("Oatmeal with banana, whey protein and peanut butter", 540, 38.0, 68.0, 14.0,
+         "Carb-heavy breakfast with solid protein.", "Good fuel before a heavy session.", "Best 1-2 hours pre-workout."),
     ]
-    for days_ago, (desc, cal, protein, carbs, fat, summary, tip, timing) in zip([1, 2, 4], meals, strict=True):
+    # The last meal is logged "today" (the reset runs at 08:00 UTC, i.e.
+    # early morning in US time zones), so the dashboard's Today's macros and
+    # the daily nutrition review have a real meal to show instead of
+    # "None yet".
+    for days_ago, (desc, cal, protein, carbs, fat, summary, tip, timing) in zip([1, 2, 4, 0], meals, strict=True):
         db.add(models.MealAnalysis(
             user_id=user.id, analyzed_at=_utcnow() - timedelta(days=days_ago),
             description=desc, estimated_calories=cal, protein_g=protein, carbs_g=carbs, fat_g=fat,
             macro_summary=summary, quick_tip=tip, timing_note=timing,
         ))
+
+    db.add(_demo_form_analysis(user.id))
 
     db.commit()

@@ -314,8 +314,20 @@ def _today_context(today: date) -> str:
     "today", so the change landed on a day the user wasn't looking at. Every
     turn now states the real date/weekday up front, computed the exact same
     way `_build_plan_context`'s schedule keys already are (Python's
-    `date.weekday()`: 0=Monday..6=Sunday, matching _DAY_NAMES)."""
-    return f"Today's real date is {today.isoformat()} ({_DAY_NAMES[today.weekday()]})."
+    `date.weekday()`: 0=Monday..6=Sunday, matching _DAY_NAMES).
+
+    The next 7 dates are listed too - found live on the public demo: on a
+    Sunday (2026-12-06), "when did I last train legs?" got "your next leg
+    day is Monday, 2026-12-08" (Monday was the 7th). Given only today's
+    date, the model counted forward and missed by a day; with the dates
+    spelled out it reads them instead of doing calendar arithmetic."""
+    upcoming = ", ".join(
+        f"{_DAY_NAMES[d.weekday()]} {d.isoformat()}" for d in (today + timedelta(days=i) for i in range(1, 8))
+    )
+    return (
+        f"Today's real date is {today.isoformat()} ({_DAY_NAMES[today.weekday()]}). "
+        f"Upcoming dates (use these, never count days yourself): {upcoming}."
+    )
 
 
 def _build_plan_context(db: Session, user_id: int, today: date) -> str:
